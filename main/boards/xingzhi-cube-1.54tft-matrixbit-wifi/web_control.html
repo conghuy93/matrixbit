@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MatrixBit Control</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,sans-serif;background:#1a1a2e;color:#eee;padding:12px}
+h1{text-align:center;color:#0ff;margin-bottom:16px;font-size:1.4em}
+.card{background:#16213e;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.card h2{color:#0af;font-size:1.1em;margin-bottom:10px;border-bottom:1px solid #333;padding-bottom:6px}
+.sensor-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sensor-item{background:#0d1b2a;border-radius:8px;padding:12px;text-align:center}
+.sensor-item .val{font-size:2em;font-weight:bold;color:#0f0}
+.sensor-item .lbl{font-size:.8em;color:#888;margin-top:4px}
+.servo-row{display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:6px 0}
+.servo-row label{min-width:56px;font-size:.85em;color:#aaa}
+.servo-row input[type=range]{flex:1;accent-color:#0af;height:24px}
+.servo-row .angle-val{min-width:36px;text-align:right;font-weight:bold;color:#ff0}
+.btn-row{display:flex;gap:8px;margin-top:8px}
+.btn{flex:1;padding:10px;border:none;border-radius:8px;font-size:.9em;font-weight:bold;cursor:pointer}
+.btn-reset{background:#e74c3c;color:#fff}
+.btn-center{background:#2ecc71;color:#fff}
+.btn-max{background:#f39c12;color:#fff}
+.status{text-align:center;font-size:.75em;color:#666;margin-top:8px}
+.rgb-row{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.rgb-row label{min-width:24px;font-weight:bold}
+.rgb-row input[type=range]{flex:1;height:20px}
+.rgb-row .rgb-val{min-width:30px;text-align:right}
+.rgb-preview{width:100%;height:30px;border-radius:6px;margin-top:4px;border:1px solid #444}
+#r-slider{accent-color:#f00}
+#g-slider{accent-color:#0f0}
+#b-slider{accent-color:#00f}
+</style>
+</head>
+<body>
+<h1>MatrixBit Control Panel</h1>
+
+<div class="card">
+<h2>Sensors</h2>
+<div class="sensor-grid">
+<div class="sensor-item"><div class="val" id="temp">--</div><div class="lbl">Temperature (°C)</div></div>
+<div class="sensor-item"><div class="val" id="hum">--</div><div class="lbl">Humidity (%)</div></div>
+<div class="sensor-item"><div class="val" id="light">--</div><div class="lbl">Light</div></div>
+<div class="sensor-item"><div class="val" id="accel">--</div><div class="lbl">Accel (X,Y,Z)</div></div>
+</div>
+</div>
+
+<div class="card">
+<h2>RGB LED</h2>
+<div class="rgb-row"><label style="color:#f66">R</label><input type="range" id="r-slider" min="0" max="255" value="0" oninput="updateRGB()"><span class="rgb-val" id="r-val">0</span></div>
+<div class="rgb-row"><label style="color:#6f6">G</label><input type="range" id="g-slider" min="0" max="255" value="0" oninput="updateRGB()"><span class="rgb-val" id="g-val">0</span></div>
+<div class="rgb-row"><label style="color:#66f">B</label><input type="range" id="b-slider" min="0" max="255" value="0" oninput="updateRGB()"><span class="rgb-val" id="b-val">0</span></div>
+<div class="rgb-preview" id="rgb-preview"></div>
+</div>
+
+<div class="card">
+<h2>Servos (1-8)</h2>
+<div id="servo-list"></div>
+<div class="btn-row">
+<button class="btn btn-reset" onclick="setAll(0)">All 0°</button>
+<button class="btn btn-center" onclick="setAll(90)">All 90°</button>
+<button class="btn btn-max" onclick="setAll(180)">All 180°</button>
+</div>
+</div>
+
+<div class="status" id="status">Connecting...</div>
+
+<script>
+var N=8;
+var angles=new Array(N).fill(90);
+var sendTimer=null;
+var pendingServos={};
+
+function init(){
+var c=document.getElementById('servo-list');
+for(var i=0;i<N;i++){
+var d=document.createElement('div');
+d.className='servo-row';
+d.innerHTML='<label>Servo '+(i+1)+'</label><input type="range" min="0" max="180" value="90" id="s'+i+'" oninput="onServo('+i+')"><span class="angle-val" id="v'+i+'">90°</span>';
+c.appendChild(d);
+}
+pollSensors();
+setInterval(pollSensors,2000);
+}
+
+function onServo(i){
+var v=document.getElementById('s'+i).value;
+document.getElementById('v'+i).textContent=v+'°';
+angles[i]=parseInt(v);
+pendingServos[i+1]=angles[i];
+if(!sendTimer){
+sendTimer=setTimeout(flushServos,80);
+}
+}
+
+function flushServos(){
+sendTimer=null;
+var data=Object.assign({},pendingServos);
+pendingServos={};
+for(var id in data){
+fetch('/api/servo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:parseInt(id),angle:data[id]})}).catch(function(){});
+}
+}
+
+function setAll(a){
+for(var i=0;i<N;i++){
+document.getElementById('s'+i).value=a;
+document.getElementById('v'+i).textContent=a+'°';
+angles[i]=a;
+}
+fetch('/api/servo/all',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({angle:a})}).then(function(){
+document.getElementById('status').textContent='All servos set to '+a+'°';
+}).catch(function(){document.getElementById('status').textContent='Error';});
+}
+
+function updateRGB(){
+var r=document.getElementById('r-slider').value;
+var g=document.getElementById('g-slider').value;
+var b=document.getElementById('b-slider').value;
+document.getElementById('r-val').textContent=r;
+document.getElementById('g-val').textContent=g;
+document.getElementById('b-val').textContent=b;
+document.getElementById('rgb-preview').style.background='rgb('+r+','+g+','+b+')';
+fetch('/api/rgb',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({r:parseInt(r),g:parseInt(g),b:parseInt(b)})}).catch(function(){});
+}
+
+function pollSensors(){
+fetch('/api/sensors').then(function(r){return r.json()}).then(function(d){
+document.getElementById('temp').textContent=d.temperature.toFixed(1);
+document.getElementById('hum').textContent=d.humidity.toFixed(1);
+document.getElementById('light').textContent=d.light;
+document.getElementById('accel').textContent=d.ax.toFixed(2)+','+d.ay.toFixed(2)+','+d.az.toFixed(2);
+document.getElementById('status').textContent='Connected - '+new Date().toLocaleTimeString();
+}).catch(function(){
+document.getElementById('status').textContent='Disconnected';
+});
+}
+
+init();
+</script>
+</body>
+</html>
